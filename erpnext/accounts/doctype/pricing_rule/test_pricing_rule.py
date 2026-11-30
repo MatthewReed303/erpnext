@@ -1660,6 +1660,30 @@ class TestPricingRule(ERPNextTestSuite):
 		frappe.delete_doc_if_exists("Pricing Rule", "_Test Pricing Rule 1")
 		frappe.delete_doc_if_exists("Pricing Rule", "_Test Pricing Rule 2")
 
+	def test_pricing_rule_discount_is_capped_at_the_items_max_discount(self):
+		item = make_item("_Test Max Discount Item", {"item_group": "_Test Item Group", "max_discount": 2.5})
+		rule = frappe.get_doc(
+			{
+				"doctype": "Pricing Rule",
+				"title": "_Test Item Group Discount",
+				"company": "_Test Company",
+				"apply_on": "Item Group",
+				"item_groups": [{"item_group": "_Test Item Group"}],
+				"selling": 1,
+				"currency": "INR",
+				"rate_or_discount": "Discount Percentage",
+				"discount_percentage": 10,
+			}
+		).insert()
+		so = make_sales_order(item_code=item.name, qty=1, price_list_rate=1000, do_not_submit=True)
+		self.assertEqual((so.items[0].discount_percentage, so.items[0].rate), (2.5, 975))
+		other = make_sales_order(item_code="_Test Item", qty=1, price_list_rate=1000, do_not_submit=True)
+		self.assertEqual(other.items[0].rate, 900)
+
+		rule.db_set({"rate_or_discount": "Discount Amount", "discount_amount": 100, "discount_percentage": 0})
+		so = make_sales_order(item_code=item.name, qty=1, price_list_rate=1000, do_not_submit=True)
+		self.assertEqual((so.items[0].discount_amount, so.items[0].rate), (25, 975))
+
 	def test_priority_of_multiple_pricing_rules(self):
 		frappe.delete_doc_if_exists("Pricing Rule", "_Test Pricing Rule 1")
 		frappe.delete_doc_if_exists("Pricing Rule", "_Test Pricing Rule 2")

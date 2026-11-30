@@ -624,6 +624,8 @@ def get_pricing_rule_for_item(args, doc=None, for_validate=False):
 			if item_details.pricing_rule_for == "Discount Percentage":
 				item_details.pricing_rule_for = "Discount Amount"
 
+		cap_at_max_discount(item_details, args)
+
 		if not item_details.get("has_margin"):
 			item_details.margin_type = None
 			item_details.margin_rate_or_amount = 0.0
@@ -787,6 +789,29 @@ def apply_price_discount_rule(pricing_rule, item_details, args):
 				item_details.setdefault(field, 0)
 
 			item_details[field] += pricing_rule.get(field, 0) if pricing_rule else args.get(field, 0)
+
+
+def cap_at_max_discount(item_details, args):
+	"""Selling Pricing Rules take no more off an item than its Max Discount (%), so an Item Group or
+	customer-wide discount gives the item its maximum instead of making the order fail validation."""
+	if args.get("transaction_type") != "selling" or not args.get("item_code"):
+		return
+	max_discount = flt(frappe.get_cached_value("Item", args.item_code, "max_discount"))
+	if not max_discount:
+		return
+	rate = flt(item_details.get("price_list_rate", args.price_list_rate))
+	if item_details.get("margin_type") == "Percentage":
+		rate *= 1 + flt(item_details.margin_rate_or_amount) / 100
+	elif item_details.get("margin_type") == "Amount":
+		rate += flt(item_details.margin_rate_or_amount)
+	most = rate * max_discount / 100
+	if flt(item_details.get("discount_percentage")) > max_discount:
+		item_details.discount_percentage = max_discount
+		item_details.discount_amount = most
+	elif rate and flt(item_details.get("discount_amount")) > most:
+		item_details.discount_amount = most
+		if item_details.get("discount_percentage"):
+			item_details.discount_percentage = max_discount
 
 
 def apply_pricing_rule_margin(pricing_rule, item_details, args):
